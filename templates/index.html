@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="dark">
+  <title>{{ app_name }} — Local Censorship, DNS &amp; Tor Circuit Diagnostics</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+  <a href="#dashboard-heading" class="skip-link visually-hidden">Skip to diagnostic dashboard</a>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <div class="brand-group">
+        <svg class="brand-icon" aria-hidden="true" viewBox="0 0 32 32" width="32" height="32">
+          <circle cx="16" cy="16" r="14" fill="none" stroke="currentColor" stroke-width="2" opacity="0.35" />
+          <circle cx="16" cy="16" r="9" fill="none" stroke="currentColor" stroke-width="2" opacity="0.65" />
+          <circle cx="16" cy="16" r="4" fill="currentColor" />
+          <path d="M16 2v5M16 25v5M2 16h5M25 16h5" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+        </svg>
+        <div>
+          <p class="brand-title">{{ app_name }}</p>
+          <p class="brand-subtitle">Local Censorship, DNS &amp; Tor Circuit Diagnostics</p>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <button type="button" id="privacy-info-btn" class="btn btn-ghost">
+          Zero-Logging Guarantee
+        </button>
+        <button type="button" id="clear-results-btn" class="btn btn-secondary">
+          Clear Results
+        </button>
+        <button type="button" id="run-all-btn" class="btn btn-primary">
+          Run Full Diagnostic
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main-content" class="container main-layout">
+    <div id="status-announcer" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
+    <div id="error-banner" class="alert-banner" role="alert" hidden></div>
+
+    <section class="overview-section" aria-labelledby="dashboard-heading">
+      <div class="overview-header">
+        <div>
+          <h1 id="dashboard-heading" tabindex="-1">Network Diagnostic Overview</h1>
+          <p class="overview-desc">
+            Runs strictly on <code>127.0.0.1</code> in memory. Your real public IP is never queried, logged, or stored.
+          </p>
+        </div>
+        <div class="scan-meta">
+          <span class="pill pill-neutral" id="global-scan-badge">Ready</span>
+        </div>
+      </div>
+
+      <div class="kpi-grid">
+        <article class="kpi-card">
+          <h2 class="kpi-label">Tor Circuit Status</h2>
+          <p class="kpi-value" id="kpi-tor-value">Not checked</p>
+          <p class="kpi-note" id="kpi-tor-note">Ports 9050 &amp; 9150 idle</p>
+        </article>
+
+        <article class="kpi-card">
+          <h2 class="kpi-label">DNS Integrity ({{ doh_provider }})</h2>
+          <p class="kpi-value" id="kpi-dns-value">Not checked</p>
+          <p class="kpi-note" id="kpi-dns-note">{{ default_domains|length }} default domains queued</p>
+        </article>
+
+        <article class="kpi-card">
+          <h2 class="kpi-label">Directory Authorities</h2>
+          <p class="kpi-value" id="kpi-nodes-value">Not checked</p>
+          <p class="kpi-note" id="kpi-nodes-note">{{ authorities_count }} Tor authorities configured</p>
+        </article>
+      </div>
+    </section>
+
+    <!-- Section 1: Tor SOCKS5 Circuit Verification -->
+    <section class="panel" aria-labelledby="tor-section-heading">
+      <div class="panel-header">
+        <div>
+          <h2 id="tor-section-heading">1. Tor SOCKS5 Circuit Verification</h2>
+          <p class="panel-desc">
+            Checks local SOCKS5h proxies (<code>9050</code> daemon, <code>9150</code> Tor Browser) against
+            <code>check.torproject.org/api/ip</code>. Non-Tor IPs are always redacted.
+          </p>
+        </div>
+        <button type="button" id="run-tor-btn" class="btn btn-secondary">
+          Verify Tor Circuits
+        </button>
+      </div>
+
+      <p class="panel-summary" id="tor-summary">Run a check to verify active Tor SOCKS5 proxy circuits.</p>
+
+      <div class="tor-grid" id="tor-cards">
+        {% for item in socks_ports %}
+        <article class="tor-card" data-port="{{ item.port }}">
+          <div class="tor-card-head">
+            <div>
+              <h3 class="tor-card-title">Port {{ item.port }}</h3>
+              <p class="tor-card-subtitle">{{ item.label }}</p>
+            </div>
+            <span class="badge badge-neutral">Pending</span>
+          </div>
+          <dl class="tor-metrics">
+            <div class="metric-row">
+              <dt>Socket State</dt>
+              <dd class="mono">—</dd>
+            </div>
+            <div class="metric-row">
+              <dt>Tor Exit Relay IP</dt>
+              <dd class="mono">—</dd>
+            </div>
+            <div class="metric-row">
+              <dt>Circuit Latency</dt>
+              <dd class="mono">—</dd>
+            </div>
+          </dl>
+          <p class="tor-card-msg">Waiting for diagnostic run.</p>
+        </article>
+        {% endfor %}
+      </div>
+    </section>
+
+    <!-- Section 2: DNS Tampering Analyzer -->
+    <section class="panel" aria-labelledby="dns-section-heading">
+      <div class="panel-header">
+        <div>
+          <h2 id="dns-section-heading">2. DNS Tampering Analyzer</h2>
+          <p class="panel-desc">
+            Compares local ISP DNS resolution against encrypted DNS-over-HTTPS (<code>{{ doh_provider }}</code>)
+            to detect NXDOMAIN blocking, sinkholing, or record hijacking.
+          </p>
+        </div>
+        <button type="button" id="run-dns-btn" class="btn btn-secondary">
+          Analyze DNS
+        </button>
+      </div>
+
+      <form id="dns-form" class="dns-form" novalidate>
+        <div class="form-field">
+          <label for="custom-domains" class="field-label">Target Domains</label>
+          <p id="domains-hint" class="field-hint">
+            Enter comma- or newline-separated hostnames without <code>https://</code> (max 20). Leave unchanged to scan the default censorship baseline.
+          </p>
+          <textarea
+            id="custom-domains"
+            name="domains"
+            rows="2"
+            aria-describedby="domains-hint"
+            spellcheck="false"
+            autocomplete="off"
+          >{{ default_domains | join(', ') }}</textarea>
+        </div>
+        <div class="form-actions">
+          <button type="submit" class="btn btn-secondary" id="dns-submit-btn">Run DNS Comparison</button>
+          <button type="button" class="btn btn-ghost" id="dns-reset-btn">Reset Default List</button>
+        </div>
+      </form>
+
+      <p class="panel-summary" id="dns-summary">No DNS comparison executed yet.</p>
+
+      <div class="table-wrap">
+        <table class="data-table">
+          <caption>Comparison of Local ISP DNS A-Records vs Encrypted DoH ({{ doh_provider }})</caption>
+          <thead>
+            <tr>
+              <th scope="col">Domain</th>
+              <th scope="col">Local ISP DNS</th>
+              <th scope="col">Encrypted DoH (1.1.1.1)</th>
+              <th scope="col">Verdict</th>
+              <th scope="col">Diagnostic Detail</th>
+            </tr>
+          </thead>
+          <tbody id="dns-tbody">
+            <tr>
+              <td colspan="5" class="empty-cell">Click "Analyze DNS" or "Run Full Diagnostic" to compare resolvers.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Section 3: Tor Directory Authorities Prober -->
+    <section class="panel" aria-labelledby="nodes-section-heading">
+      <div class="panel-header">
+        <div>
+          <h2 id="nodes-section-heading">3. Tor Directory Authority Reachability</h2>
+          <p class="panel-desc">
+            Measures direct TCP reachability and handshake latency to Tor's consensus and bridge authorities to detect IP/port-level filtering.
+          </p>
+        </div>
+        <button type="button" id="run-nodes-btn" class="btn btn-secondary">
+          Probe Authorities
+        </button>
+      </div>
+
+      <p class="panel-summary" id="nodes-summary">No authority probes executed yet.</p>
+
+      <div class="table-wrap">
+        <table class="data-table">
+          <caption>Tor Directory Authority TCP ORPort and DirPort Reachability</caption>
+          <thead>
+            <tr>
+              <th scope="col">Authority</th>
+              <th scope="col">Endpoint IP</th>
+              <th scope="col">Region</th>
+              <th scope="col">ORPort TCP</th>
+              <th scope="col">DirPort TCP</th>
+              <th scope="col">Status</th>
+            </tr>
+          </thead>
+          <tbody id="nodes-tbody">
+            <tr>
+              <td colspan="6" class="empty-cell">Click "Probe Authorities" or "Run Full Diagnostic" to test TCP reachability.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <p>{{ app_name }} v{{ app_version }} &bull; Bound to <code>127.0.0.1:5000</code></p>
+      <p>Zero-Logging In-Memory Diagnostics &bull; No Telemetry, Cookies, or External Assets</p>
+    </div>
+  </footer>
+
+  <dialog id="privacy-dialog" class="privacy-dialog" aria-labelledby="privacy-dialog-title">
+    <div class="dialog-body">
+      <div class="dialog-header">
+        <h2 id="privacy-dialog-title">Strict Zero-Logging Privacy Architecture</h2>
+        <button type="button" id="close-dialog-btn" class="btn btn-ghost" aria-label="Close privacy dialog">
+          Close
+        </button>
+      </div>
+      <ul class="privacy-list">
+        <li><strong>No Real IP Lookup or Display:</strong> TorScope never queries an unproxied IP-echo service. If a local SOCKS5 port is not a verified Tor circuit (<code>IsTor: true</code>), any returned IP is discarded immediately.</li>
+        <li><strong>Remote DNS Over Tor:</strong> Circuit verification uses <code>socks5h://</code> so DNS resolution for <code>check.torproject.org</code> occurs inside the Tor circuit, not on your ISP resolver.</li>
+        <li><strong>Silent Server &amp; Zero Persistence:</strong> HTTP access logs, debug logs, cookies, sessions, and browser storage (<code>localStorage</code>/<code>sessionStorage</code>) are disabled. All responses enforce <code>Cache-Control: no-store</code>.</li>
+        <li><strong>Air-Gapped Frontend Assets:</strong> Zero third-party fonts, scripts, icons, or analytics requests leave your browser.</li>
+      </ul>
+    </div>
+  </dialog>
+
+  <script id="default-domains-data" type="application/json">{{ default_domains | tojson }}</script>
+  <script src="{{ url_for('static', filename='js/app.js') }}" defer></script>
+</body>
+</html>
